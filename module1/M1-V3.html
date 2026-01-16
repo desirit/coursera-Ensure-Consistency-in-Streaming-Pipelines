@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FreshMart Order Processing Pipeline - Delivery Guarantees</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #fff;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.2rem;
+            color: #fff;
+            margin-bottom: 8px;
+        }
+
+        .header .subtitle {
+            color: #8892b0;
+            font-size: 1.1rem;
+        }
+
+        .stats-bar {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+
+        .stat {
+            text-align: center;
+            background: rgba(255,255,255,0.05);
+            padding: 15px 25px;
+            border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #64ffda;
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: #8892b0;
+            margin-top: 5px;
+        }
+
+        .architecture {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .tier {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            position: relative;
+        }
+
+        .component {
+            padding: 20px 30px;
+            border-radius: 12px;
+            text-align: center;
+            position: relative;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .component:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        .component h3 {
+            font-size: 1.1rem;
+            margin-bottom: 5px;
+        }
+
+        .component p {
+            font-size: 0.85rem;
+            opacity: 0.8;
+        }
+
+        /* Source Components */
+        .source {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-width: 140px;
+        }
+
+        /* Kafka */
+        .kafka {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            min-width: 200px;
+        }
+
+        /* Processor */
+        .processor {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            min-width: 220px;
+            color: #1a1a2e;
+        }
+
+        /* Sink paths with delivery guarantee colors */
+        .sink-exactly-once {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            border: 3px solid #38ef7d;
+            color: #1a1a2e;
+        }
+
+        .sink-at-least-once {
+            background: linear-gradient(135deg, #f7971e 0%, #ffd200 100%);
+            border: 3px solid #ffd200;
+            color: #1a1a2e;
+        }
+
+        .sink-at-most-once {
+            background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%);
+            border: 3px solid #f45c43;
+        }
+
+        /* Arrows */
+        .arrow {
+            width: 40px;
+            height: 3px;
+            background: #64ffda;
+            position: relative;
+        }
+
+        .arrow::after {
+            content: '';
+            position: absolute;
+            right: -8px;
+            top: -5px;
+            border: 6px solid transparent;
+            border-left: 10px solid #64ffda;
+        }
+
+        .arrow-down {
+            width: 3px;
+            height: 40px;
+            background: #64ffda;
+            margin: 0 auto;
+        }
+
+        .arrow-down::after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: -5px;
+            border: 6px solid transparent;
+            border-top: 10px solid #64ffda;
+        }
+
+        /* Sink tier layout */
+        .sink-tier {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 20px;
+        }
+
+        .sink-path {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .sink-arrow {
+            width: 3px;
+            height: 50px;
+            position: relative;
+        }
+
+        .sink-arrow.green { background: #38ef7d; }
+        .sink-arrow.yellow { background: #ffd200; }
+        .sink-arrow.red { background: #f45c43; }
+
+        .sink-arrow::after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: -5px;
+            border: 6px solid transparent;
+        }
+
+        .sink-arrow.green::after { border-top: 10px solid #38ef7d; }
+        .sink-arrow.yellow::after { border-top: 10px solid #ffd200; }
+        .sink-arrow.red::after { border-top: 10px solid #f45c43; }
+
+        /* Guarantee badges */
+        .guarantee-badge {
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .badge-exactly-once {
+            background: rgba(56, 239, 125, 0.2);
+            color: #38ef7d;
+            border: 1px solid #38ef7d;
+        }
+
+        .badge-at-least-once {
+            background: rgba(255, 210, 0, 0.2);
+            color: #ffd200;
+            border: 1px solid #ffd200;
+        }
+
+        .badge-at-most-once {
+            background: rgba(244, 92, 67, 0.2);
+            color: #f45c43;
+            border: 1px solid #f45c43;
+        }
+
+        /* Legend */
+        .legend {
+            margin-top: 40px;
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 20px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 8px;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+
+        .legend-color.green { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+        .legend-color.yellow { background: linear-gradient(135deg, #f7971e 0%, #ffd200 100%); }
+        .legend-color.red { background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%); }
+
+        /* Decision Panel */
+        .decision-panel {
+            margin-top: 40px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 15px;
+            padding: 25px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .decision-panel h2 {
+            text-align: center;
+            margin-bottom: 20px;
+            color: #64ffda;
+        }
+
+        .decision-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        .decision-card {
+            background: rgba(0,0,0,0.3);
+            border-radius: 10px;
+            padding: 20px;
+            border-left: 4px solid;
+        }
+
+        .decision-card.green { border-left-color: #38ef7d; }
+        .decision-card.yellow { border-left-color: #ffd200; }
+        .decision-card.red { border-left-color: #f45c43; }
+
+        .decision-card h4 {
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #ffffff;
+            font-size: 1.05rem;
+        }
+
+        .decision-card h4 .icon {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        .decision-card.green h4 .icon { background: #38ef7d; color: #1a1a2e; }
+        .decision-card.yellow h4 .icon { background: #ffd200; color: #1a1a2e; }
+        .decision-card.red h4 .icon { background: #f45c43; color: #fff; }
+
+        .decision-card ul {
+            list-style: none;
+            font-size: 0.9rem;
+        }
+
+        .decision-card li {
+            padding: 6px 0;
+            color: #e6e6e6;
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            line-height: 1.4;
+        }
+
+        .decision-card li::before {
+            content: '•';
+            color: #64ffda;
+            font-weight: bold;
+        }
+
+        .cost-highlight {
+            color: #ff6b6b;
+            font-weight: bold;
+            background: rgba(255, 107, 107, 0.15);
+            padding: 1px 6px;
+            border-radius: 3px;
+        }
+
+        .benefit-highlight {
+            color: #64ffda;
+            font-weight: bold;
+            background: rgba(100, 255, 218, 0.15);
+            padding: 1px 6px;
+            border-radius: 3px;
+        }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            .decision-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .sink-tier {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <h1>🛒 FreshMart Order Processing Pipeline</h1>
+            <p class="subtitle">Multi-Tier Architecture with Delivery Guarantee Decisions</p>
+        </div>
+
+        <!-- Stats Bar -->
+        <div class="stats-bar">
+            <div class="stat">
+                <div class="stat-value">50,000</div>
+                <div class="stat-label">Orders / Day</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">$85</div>
+                <div class="stat-label">Avg Order Value</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">$4.25M</div>
+                <div class="stat-label">Daily GMV</div>
+            </div>
+            <div class="stat">
+                <div class="stat-value">12</div>
+                <div class="stat-label">Cities</div>
+            </div>
+        </div>
+
+        <!-- Architecture Diagram -->
+        <div class="architecture">
+            <!-- Source Tier -->
+            <div class="tier">
+                <div class="component source">
+                    <h3>🌐 Web App</h3>
+                    <p>40% of orders</p>
+                </div>
+                <div class="component source">
+                    <h3>📱 Mobile App</h3>
+                    <p>50% of orders</p>
+                </div>
+                <div class="component source">
+                    <h3>📞 Call Center</h3>
+                    <p>10% of orders</p>
+                </div>
+            </div>
+
+            <!-- Arrow Down -->
+            <div style="text-align: center; position: relative;">
+                <div class="arrow-down" style="margin: 0 auto; position: relative;"></div>
+            </div>
+
+            <!-- Kafka Tier -->
+            <div class="tier">
+                <div class="component kafka">
+                    <h3>⚡ Apache Kafka</h3>
+                    <p>orders-raw topic</p>
+                    <p style="font-size: 0.75rem; margin-top: 5px;">Partitions: 12 | Replication: 3</p>
+                </div>
+            </div>
+
+            <!-- Arrow Down -->
+            <div style="text-align: center; position: relative;">
+                <div class="arrow-down" style="margin: 0 auto; position: relative;"></div>
+            </div>
+
+            <!-- Processor Tier -->
+            <div class="tier">
+                <div class="component processor">
+                    <h3>🔄 Apache Flink Processor</h3>
+                    <p>Validation • Fraud Detection • Inventory Check</p>
+                    <p style="font-size: 0.75rem; margin-top: 5px;">Parallelism: 24 | Checkpoints: 30s</p>
+                </div>
+            </div>
+
+            <!-- Sink Tier with Paths -->
+            <div class="sink-tier">
+                <!-- Billing Path - Exactly Once -->
+                <div class="sink-path">
+                    <div class="sink-arrow green"></div>
+                    <span class="guarantee-badge badge-exactly-once">Exactly-Once</span>
+                    <div class="component sink-exactly-once">
+                        <h3>💳 Billing System</h3>
+                        <p>PostgreSQL</p>
+                        <p style="font-size: 0.75rem; margin-top: 5px;">Financial transactions</p>
+                    </div>
+                </div>
+
+                <!-- Compliance Path - Exactly Once -->
+                <div class="sink-path">
+                    <div class="sink-arrow green"></div>
+                    <span class="guarantee-badge badge-exactly-once">Exactly-Once</span>
+                    <div class="component sink-exactly-once">
+                        <h3>📋 Compliance</h3>
+                        <p>Apache Hudi</p>
+                        <p style="font-size: 0.75rem; margin-top: 5px;">Audit & regulatory</p>
+                    </div>
+                </div>
+
+                <!-- Analytics Path - At Least Once -->
+                <div class="sink-path">
+                    <div class="sink-arrow yellow"></div>
+                    <span class="guarantee-badge badge-at-least-once">At-Least-Once</span>
+                    <div class="component sink-at-least-once">
+                        <h3>📊 Analytics</h3>
+                        <p>Elasticsearch</p>
+                        <p style="font-size: 0.75rem; margin-top: 5px;">Dashboards + dedup</p>
+                    </div>
+                </div>
+
+                <!-- Monitoring Path - At Most Once -->
+                <div class="sink-path">
+                    <div class="sink-arrow red"></div>
+                    <span class="guarantee-badge badge-at-most-once">At-Most-Once</span>
+                    <div class="component sink-at-most-once">
+                        <h3>📈 Monitoring</h3>
+                        <p>Prometheus</p>
+                        <p style="font-size: 0.75rem; margin-top: 5px;">Real-time metrics</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color green"></div>
+                <span><strong>Exactly-Once</strong> — Zero loss, zero duplicates</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color yellow"></div>
+                <span><strong>At-Least-Once</strong> — Zero loss, duplicates OK</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color red"></div>
+                <span><strong>At-Most-Once</strong> — Some loss OK, lowest latency</span>
+            </div>
+        </div>
+
+        <!-- Decision Framework Panel -->
+        <div class="decision-panel">
+            <h2>📐 Delivery Guarantee Decision Framework</h2>
+            <div class="decision-grid">
+                <!-- Billing Decision -->
+                <div class="decision-card green">
+                    <h4><span class="icon">💳</span> Billing Path → Exactly-Once</h4>
+                    <ul>
+                        <li>Duplicate cost: <span class="cost-highlight">$50 per incident</span> (refund + support)</li>
+                        <li>Loss cost: <span class="cost-highlight">$85 lost revenue</span> per order</li>
+                        <li>At 0.1% loss rate = <span class="cost-highlight">$1.5M / year</span></li>
+                        <li>Latency tolerance: <span class="benefit-highlight">&lt;60 seconds</span> is acceptable</li>
+                        <li><strong style="color:#fff;">Decision:</strong> Neither loss nor duplicates tolerable</li>
+                    </ul>
+                </div>
+
+                <!-- Analytics Decision -->
+                <div class="decision-card yellow">
+                    <h4><span class="icon">📊</span> Analytics Path → At-Least-Once</h4>
+                    <ul>
+                        <li>Duplicates: <span class="benefit-highlight">Filtered in dashboard layer</span></li>
+                        <li>Loss: Affects report accuracy (unacceptable)</li>
+                        <li>Latency tolerance: <span class="benefit-highlight">Minutes</span> is acceptable</li>
+                        <li>Deduplication: Simple GROUP BY query</li>
+                        <li><strong style="color:#fff;">Decision:</strong> Complete data, dedup downstream</li>
+                    </ul>
+                </div>
+
+                <!-- Monitoring Decision -->
+                <div class="decision-card red">
+                    <h4><span class="icon">📈</span> Monitoring Path → At-Most-Once</h4>
+                    <ul>
+                        <li>Purpose: <span class="benefit-highlight">Trend detection only</span></li>
+                        <li>5% data loss: Statistically negligible impact</li>
+                        <li>Latency requirement: <span class="benefit-highlight">&lt;2 seconds</span> is critical</li>
+                        <li>No retry overhead = fastest path</li>
+                        <li><strong style="color:#fff;">Decision:</strong> Speed over completeness</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Exactly-Once Processing - Three-Layer Coordination</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #fff;
+        }
+
+        .container {
+            max-width: 1300px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2rem;
+            color: #fff;
+            margin-bottom: 8px;
+        }
+
+        .header .subtitle {
+            color: #8892b0;
+            font-size: 1.1rem;
+        }
+
+        /* Main Pipeline Flow */
+        .pipeline {
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+            position: relative;
+        }
+
+        .layer {
+            display: flex;
+            align-items: stretch;
+            gap: 0;
+        }
+
+        .layer-label {
+            width: 180px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 20px;
+            border-radius: 12px 0 0 12px;
+            position: relative;
+        }
+
+        .layer-label h3 {
+            font-size: 1.1rem;
+            margin-bottom: 5px;
+        }
+
+        .layer-label p {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .layer-content {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            padding: 25px;
+            border-radius: 0 12px 12px 0;
+            gap: 20px;
+        }
+
+        /* Layer Colors */
+        .layer-1 .layer-label {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a5a 100%);
+        }
+        .layer-1 .layer-content {
+            background: rgba(255, 107, 107, 0.1);
+            border: 2px solid rgba(255, 107, 107, 0.3);
+            border-left: none;
+        }
+
+        .layer-2 .layer-label {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: #1a1a2e;
+        }
+        .layer-2 .layer-content {
+            background: rgba(79, 172, 254, 0.1);
+            border: 2px solid rgba(79, 172, 254, 0.3);
+            border-left: none;
+        }
+
+        .layer-3 .layer-label {
+            background: linear-gradient(135deg, #38ef7d 0%, #11998e 100%);
+            color: #1a1a2e;
+        }
+        .layer-3 .layer-content {
+            background: rgba(56, 239, 125, 0.1);
+            border: 2px solid rgba(56, 239, 125, 0.3);
+            border-left: none;
+        }
+
+        /* Config Box */
+        .config-box {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 8px;
+            padding: 15px;
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: 0.85rem;
+            min-width: 280px;
+        }
+
+        .config-box .config-title {
+            color: #64ffda;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-family: 'Segoe UI', sans-serif;
+        }
+
+        .config-line {
+            margin: 4px 0;
+            display: flex;
+            gap: 5px;
+        }
+
+        .config-key {
+            color: #f8c555;
+        }
+
+        .config-value {
+            color: #98c379;
+        }
+
+        .config-value.critical {
+            color: #ff6b6b;
+            font-weight: bold;
+        }
+
+        /* Mechanism Box */
+        .mechanism-box {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            padding: 15px;
+            flex: 1;
+        }
+
+        .mechanism-box h4 {
+            color: #64ffda;
+            margin-bottom: 10px;
+            font-size: 0.95rem;
+        }
+
+        .mechanism-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin: 8px 0;
+            font-size: 0.85rem;
+            color: #ccd6f6;
+        }
+
+        .mechanism-icon {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            flex-shrink: 0;
+        }
+
+        .icon-check {
+            background: #38ef7d;
+            color: #1a1a2e;
+        }
+
+        .icon-shield {
+            background: #4facfe;
+            color: #1a1a2e;
+        }
+
+        /* Failure Handling Box */
+        .failure-box {
+            background: rgba(255, 107, 107, 0.15);
+            border: 1px solid rgba(255, 107, 107, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            min-width: 200px;
+        }
+
+        .failure-box h4 {
+            color: #ff6b6b;
+            margin-bottom: 10px;
+            font-size: 0.9rem;
+        }
+
+        .failure-item {
+            font-size: 0.8rem;
+            color: #ccd6f6;
+            margin: 5px 0;
+            padding-left: 15px;
+            position: relative;
+        }
+
+        .failure-item::before {
+            content: '⚡';
+            position: absolute;
+            left: 0;
+        }
+
+        /* Arrows between layers */
+        .arrow-container {
+            display: flex;
+            align-items: center;
+            padding-left: 180px;
+        }
+
+        .arrow-down {
+            width: 3px;
+            height: 40px;
+            background: linear-gradient(to bottom, #64ffda, #64ffda);
+            position: relative;
+            margin-left: 50px;
+        }
+
+        .arrow-down::after {
+            content: '';
+            position: absolute;
+            bottom: -8px;
+            left: -6px;
+            border: 8px solid transparent;
+            border-top: 12px solid #64ffda;
+        }
+
+        .arrow-label {
+            margin-left: 20px;
+            font-size: 0.85rem;
+            color: #8892b0;
+            background: rgba(100, 255, 218, 0.1);
+            padding: 5px 12px;
+            border-radius: 15px;
+            border: 1px solid rgba(100, 255, 218, 0.3);
+        }
+
+        /* Result Panel */
+        .result-panel {
+            margin-top: 30px;
+            background: rgba(56, 239, 125, 0.1);
+            border: 2px solid #38ef7d;
+            border-radius: 12px;
+            padding: 25px;
+        }
+
+        .result-panel h2 {
+            color: #38ef7d;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .result-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        .result-card {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .result-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #38ef7d;
+        }
+
+        .result-label {
+            color: #8892b0;
+            font-size: 0.9rem;
+            margin-top: 5px;
+        }
+
+        /* SQL Box */
+        .sql-panel {
+            margin-top: 25px;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .sql-panel h3 {
+            color: #64ffda;
+            margin-bottom: 15px;
+            font-size: 1rem;
+        }
+
+        .sql-code {
+            font-family: 'Fira Code', 'Consolas', monospace;
+            font-size: 0.95rem;
+            color: #e6e6e6;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid #4facfe;
+        }
+
+        .sql-keyword {
+            color: #c678dd;
+        }
+
+        .sql-function {
+            color: #61afef;
+        }
+
+        .sql-table {
+            color: #e5c07b;
+        }
+
+        .sql-result {
+            margin-top: 15px;
+            display: flex;
+            gap: 30px;
+            justify-content: center;
+        }
+
+        .sql-result-item {
+            background: rgba(56, 239, 125, 0.15);
+            padding: 10px 25px;
+            border-radius: 8px;
+            border: 1px solid #38ef7d;
+        }
+
+        .sql-result-item .label {
+            font-size: 0.8rem;
+            color: #8892b0;
+        }
+
+        .sql-result-item .value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #38ef7d;
+        }
+
+        /* Coordination Line */
+        .coordination-indicator {
+            position: absolute;
+            right: -60px;
+            top: 50%;
+            transform: translateY(-50%);
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            background: linear-gradient(to bottom, #ff6b6b, #4facfe, #38ef7d);
+            color: #fff;
+            padding: 15px 8px;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 0.85rem;
+            letter-spacing: 2px;
+        }
+
+        .layer-number {
+            position: absolute;
+            left: -40px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1rem;
+        }
+
+        .layer-1 .layer-number { background: #ff6b6b; color: #fff; }
+        .layer-2 .layer-number { background: #4facfe; color: #1a1a2e; }
+        .layer-3 .layer-number { background: #38ef7d; color: #1a1a2e; }
+
+        @media (max-width: 1000px) {
+            .layer {
+                flex-direction: column;
+            }
+            .layer-label {
+                width: 100%;
+                border-radius: 12px 12px 0 0;
+            }
+            .layer-content {
+                border-radius: 0 0 12px 12px;
+                flex-direction: column;
+            }
+            .result-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <div class="header">
+            <h1>🔒 End-to-End Exactly-Once Processing</h1>
+            <p class="subtitle">Three-Layer Coordinated Configuration for Zero Duplicates</p>
+        </div>
+
+        <!-- Pipeline Diagram -->
+        <div class="pipeline" style="position: relative;">
+
+            <!-- Layer 1: Kafka Producer -->
+            <div class="layer layer-1">
+                <div class="layer-label">
+                    <span class="layer-number">1</span>
+                    <h3>⚡ Kafka Producer</h3>
+                    <p>Idempotent Transactions</p>
+                </div>
+                <div class="layer-content">
+                    <div class="config-box">
+                        <div class="config-title">Producer Configuration</div>
+                        <div class="config-line">
+                            <span class="config-key">enable.idempotence</span> =
+                            <span class="config-value critical">true</span>
+                        </div>
+                        <div class="config-line">
+                            <span class="config-key">transactional.id</span> =
+                            <span class="config-value">"orders-producer-1"</span>
+                        </div>
+                        <div class="config-line">
+                            <span class="config-key">acks</span> =
+                            <span class="config-value critical">"all"</span>
+                        </div>
+                    </div>
+                    <div class="mechanism-box">
+                        <h4>🛡️ How It Prevents Duplicates</h4>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-check">✓</span>
+                            <span><strong>Sequence numbers</strong> — Broker deduplicates retried messages</span>
+                        </div>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-check">✓</span>
+                            <span><strong>Producer epochs</strong> — Fences zombie producers after crash</span>
+                        </div>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-check">✓</span>
+                            <span><strong>Atomic writes</strong> — All-or-nothing batch commits</span>
+                        </div>
+                    </div>
+                    <div class="failure-box">
+                        <h4>Failures Handled</h4>
+                        <div class="failure-item">Network timeout during send</div>
+                        <div class="failure-item">Producer crash mid-batch</div>
+                        <div class="failure-item">Broker leader failover</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Arrow 1 to 2 -->
+            <div class="arrow-container">
+                <div class="arrow-down"></div>
+                <span class="arrow-label">Committed offsets only</span>
+            </div>
+
+            <!-- Layer 2: Spark Structured Streaming -->
+            <div class="layer layer-2">
+                <div class="layer-label">
+                    <span class="layer-number">2</span>
+                    <h3>🔄 Spark Streaming</h3>
+                    <p>Checkpoint Recovery</p>
+                </div>
+                <div class="layer-content">
+                    <div class="config-box">
+                        <div class="config-title">Spark Configuration</div>
+                        <div class="config-line">
+                            <span class="config-key">checkpointLocation</span> =
+                            <span class="config-value">"s3://bucket/checkpoints"</span>
+                        </div>
+                        <div class="config-line">
+                            <span class="config-key">trigger</span> =
+                            <span class="config-value">ProcessingTime("30 seconds")</span>
+                        </div>
+                        <div class="config-line">
+                            <span class="config-key">outputMode</span> =
+                            <span class="config-value">"append"</span>
+                        </div>
+                    </div>
+                    <div class="mechanism-box">
+                        <h4>🛡️ How It Prevents Duplicates</h4>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-shield">↺</span>
+                            <span><strong>Offset tracking</strong> — Remembers last processed offset</span>
+                        </div>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-shield">↺</span>
+                            <span><strong>State snapshots</strong> — Recovers aggregations exactly</span>
+                        </div>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-shield">↺</span>
+                            <span><strong>Batch replay</strong> — Re-processes from last commit</span>
+                        </div>
+                    </div>
+                    <div class="failure-box">
+                        <h4>Failures Handled</h4>
+                        <div class="failure-item">Executor crash mid-batch</div>
+                        <div class="failure-item">Driver restart</div>
+                        <div class="failure-item">OOM during processing</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Arrow 2 to 3 -->
+            <div class="arrow-container">
+                <div class="arrow-down"></div>
+                <span class="arrow-label">Checkpointed batches only</span>
+            </div>
+
+            <!-- Layer 3: Hudi Sink -->
+            <div class="layer layer-3">
+                <div class="layer-label">
+                    <span class="layer-number">3</span>
+                    <h3>📦 Hudi Table</h3>
+                    <p>Upsert Deduplication</p>
+                </div>
+                <div class="layer-content">
+                    <div class="config-box">
+                        <div class="config-title">Hudi Configuration</div>
+                        <div class="config-line">
+                            <span class="config-key">recordkey.field</span> =
+                            <span class="config-value critical">"order_id"</span>
+                        </div>
+                        <div class="config-line">
+                            <span class="config-key">precombine.field</span> =
+                            <span class="config-value">"event_timestamp"</span>
+                        </div>
+                        <div class="config-line">
+                            <span class="config-key">operation</span> =
+                            <span class="config-value critical">"upsert"</span>
+                        </div>
+                    </div>
+                    <div class="mechanism-box">
+                        <h4>🛡️ How It Prevents Duplicates</h4>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-check">✓</span>
+                            <span><strong>Primary key</strong> — order_id uniqueness enforced</span>
+                        </div>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-check">✓</span>
+                            <span><strong>Precombine</strong> — Latest timestamp wins on conflict</span>
+                        </div>
+                        <div class="mechanism-item">
+                            <span class="mechanism-icon icon-check">✓</span>
+                            <span><strong>Upsert</strong> — Insert OR update, never duplicate</span>
+                        </div>
+                    </div>
+                    <div class="failure-box">
+                        <h4>Failures Handled</h4>
+                        <div class="failure-item">Batch replay after checkpoint</div>
+                        <div class="failure-item">Duplicate order_id writes</div>
+                        <div class="failure-item">Partial commit recovery</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Result Panel -->
+        <div class="result-panel">
+            <h2>✅ Validation Results After 1,000 Orders + 16 Injected Failures</h2>
+            <div class="result-grid">
+                <div class="result-card">
+                    <div class="result-value">1,000</div>
+                    <div class="result-label">Orders Sent</div>
+                </div>
+                <div class="result-card">
+                    <div class="result-value">1,000</div>
+                    <div class="result-label">Unique in Hudi</div>
+                </div>
+                <div class="result-card">
+                    <div class="result-value">0</div>
+                    <div class="result-label">Duplicates</div>
+                </div>
+            </div>
+
+            <!-- SQL Validation -->
+            <div class="sql-panel">
+                <h3>📊 SQL Validation Query</h3>
+                <div class="sql-code">
+                    <span class="sql-keyword">SELECT</span> <span class="sql-function">COUNT</span>(*) <span class="sql-keyword">AS</span> total_records,<br>
+                    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="sql-function">COUNT</span>(<span class="sql-keyword">DISTINCT</span> order_id) <span class="sql-keyword">AS</span> unique_orders<br>
+                    <span class="sql-keyword">FROM</span> <span class="sql-table">orders_validated</span>;
+                </div>
+                <div class="sql-result">
+                    <div class="sql-result-item">
+                        <div class="label">total_records</div>
+                        <div class="value">1000</div>
+                    </div>
+                    <div class="sql-result-item">
+                        <div class="label">unique_orders</div>
+                        <div class="value">1000</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
